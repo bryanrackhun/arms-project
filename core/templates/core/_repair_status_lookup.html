@@ -3,8 +3,9 @@ Public repair-progress lookup, shared by the landing page and the dedicated
 repair-status page so the two can never drift apart.
 
 No login: the customer has no account, and the booking reference is the only
-credential asked for. The result block deliberately carries no staff names,
-internal notes or amounts - anyone holding a reference can read it. A billed
+credential asked for. The result block deliberately carries no staff names or
+amounts - anyone holding a reference can read it. The technician's work notes
+are shown, since they are written for the customer. A billed
 job links through to the customer invoice page, which does show the bill.
 
 Context:
@@ -135,6 +136,54 @@ Context:
         </ol>
       </section>
 
+      {% if status.has_repair %}
+        {# The current update (the completion message once the job is done, #}
+        {# otherwise the newest note), then the record of work done so far. Only the note, #}
+        {# its time and the status at the time are shown - never who wrote it. #}
+        <section class="card">
+          <header class="card__head">
+            <h2 class="card__title">Update from the technician</h2>
+            {% if status.current_note.created_at %}
+              <span class="card__hint">{{ status.current_note.created_at|date:"d M Y H:i" }}</span>
+            {% endif %}
+          </header>
+
+          {% if status.current_note %}
+            <p class="card__text">{{ status.current_note.note|linebreaksbr }}</p>
+
+            {% if status.work_notes|length > 1 or status.work_notes and status.current_note.note != status.work_notes.0.note %}
+              <h3 class="card__subtitle">Work done so far</h3>
+              <div class="table-wrap">
+                <table class="data">
+                  <caption class="sr-only">Technician notes, newest first</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">When</th>
+                      <th scope="col">Stage</th>
+                      <th scope="col">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for entry in status.work_notes %}
+                      <tr>
+                        <td class="mono">{{ entry.created_at|date:"d M Y H:i" }}</td>
+                        <td><span class="badge badge--muted">{{ entry.status }}</span></td>
+                        <td>{{ entry.note|linebreaksbr }}</td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% endif %}
+          {% else %}
+            <p class="card__text">
+              No notes yet. The technician's updates will appear here as work
+              on your vehicle goes on.
+            </p>
+          {% endif %}
+        </section>
+      {% endif %}
+
       {% if status.has_invoice %}
         {# The status card reports the bill as a fact plus its payment status; the #}
         {# itemised amounts live on the customer invoice page it links to. #}
@@ -197,8 +246,9 @@ Context:
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><path d="M12 8h.01"/>
       </svg>
-      This page shows progress only. It does not display staff names or workshop notes;
-      once your repair is complete and billed, the full invoice is one click away. If
+      This page shows progress and the technician's notes on your vehicle. It does not
+      display staff names; once your repair is complete and billed, the full invoice
+      is one click away. If
       anything here looks wrong, please contact the workshop and quote your reference.
     </p>
   {% endif %}

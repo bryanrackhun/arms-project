@@ -56,9 +56,9 @@
               <td>{{ job.service.ServiceName }}</td>
               <td>{{ job.CompletedAt|default:"—" }}</td>
               <td class="actions">
-                {# A link rather than a form submit: generation starts from a
+                {% comment %} A link rather than a form submit: generation starts from a
                    preview page, so the receptionist always sees labour, parts and
-                   any zero-parts warning before an invoice is created. #}
+                   any zero-parts warning before an invoice is created. {% endcomment %}
                 <a class="btn btn--primary btn--sm"
                    href="{% url 'core:invoice_generate' job.RepairID %}">Generate</a>
                 <a class="btn btn--ghost btn--sm"

@@ -534,11 +534,12 @@ class _SlotFormMixin(forms.Form):
 
 
 class BookingForm(_SlotFormMixin, forms.Form):
-    """Public repair-booking form - no login, and deliberately no vehicle data.
+    """Public repair-booking form - no login, and no vehicle record.
 
-    Customers rarely have their VIN to hand when booking online, so the form
-    captures only who they are, how to reach them, which service they want and
-    when they would like to come in. The vehicle is recorded at check-in.
+    The form captures who the customer is, how to reach them, which service
+    they want, when they would like to come in and - as plain text - the car
+    model they will bring. No registration number or VIN is asked for and no
+    vehicle is linked here: the vehicle is recorded and matched at check-in.
     """
 
     first_name = forms.CharField(
@@ -596,18 +597,6 @@ class BookingForm(_SlotFormMixin, forms.Form):
         ),
         help_text="The car you will bring in.",
     )
-    license_plate = forms.CharField(
-        label="Registration number",
-        max_length=20,
-        widget=forms.TextInput(
-            attrs={
-                "class": "form-control",
-                "placeholder": "e.g. AB12 CDE",
-                "autocomplete": "off",
-            }
-        ),
-        help_text="Spaces and hyphens are ignored, so AB12 CDE and AB12CDE match.",
-    )
     notes = forms.CharField(
         label="Notes",
         required=False,
@@ -637,23 +626,6 @@ class BookingForm(_SlotFormMixin, forms.Form):
         if not value:
             raise forms.ValidationError("Car model is required.")
         return value
-
-    def clean_license_plate(self) -> str:
-        """Check the plate's shape, then reduce it to its canonical form.
-
-        ``AB12 CDE``, ``ab12-cde`` and ``AB12CDE`` all become ``AB12CDE``, which
-        is the value the service layer looks the vehicle up by - so one car
-        cannot end up recorded twice under two spellings of its plate.
-        """
-        value = (self.cleaned_data.get("license_plate") or "").strip().upper()
-        if not value:
-            raise forms.ValidationError("Registration number is required.")
-        if not LICENSE_PLATE_PATTERN.match(value):
-            raise forms.ValidationError(
-                "Enter a valid registration number (2-15 letters, digits, "
-                "spaces or hyphens)."
-            )
-        return normalise_license_plate(value)
 
     def clean_phone(self) -> str:
         value = (self.cleaned_data.get("phone") or "").strip()
@@ -737,18 +709,6 @@ class AppointmentForm(_SlotFormMixin, forms.Form):
         ),
         help_text="The car the customer will bring in.",
     )
-    license_plate = forms.CharField(
-        label="Registration number",
-        max_length=20,
-        widget=forms.TextInput(
-            attrs={
-                "class": "form-control",
-                "placeholder": "e.g. AB12 CDE",
-                "autocomplete": "off",
-            }
-        ),
-        help_text="Spaces and hyphens are ignored, so AB12 CDE and AB12CDE match.",
-    )
     notes = forms.CharField(
         label="Notes",
         required=False,
@@ -783,18 +743,6 @@ class AppointmentForm(_SlotFormMixin, forms.Form):
         if not value:
             raise forms.ValidationError("Car model is required.")
         return value
-
-    def clean_license_plate(self) -> str:
-        """Canonical plate, checked the same way the public booking form does."""
-        value = (self.cleaned_data.get("license_plate") or "").strip().upper()
-        if not value:
-            raise forms.ValidationError("Registration number is required.")
-        if not LICENSE_PLATE_PATTERN.match(value):
-            raise forms.ValidationError(
-                "Enter a valid registration number (2-15 letters, digits, "
-                "spaces or hyphens)."
-            )
-        return normalise_license_plate(value)
 
     def clean_phone(self) -> str:
         value = (self.cleaned_data.get("phone") or "").strip()
@@ -1353,6 +1301,26 @@ class RepairAssignmentForm(forms.Form):
         return cleaned
 
 
+#: Shared by both note fields so the two forms cannot drift apart.
+_NOTE_MAX_LENGTH = 1000
+
+
+def _note_field(required: bool) -> forms.CharField:
+    return forms.CharField(
+        label="Note for the customer" if required else "Note (optional)",
+        required=required,
+        max_length=_NOTE_MAX_LENGTH,
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 3,
+                "placeholder": "e.g. Brake pads replaced; now checking the discs.",
+            }
+        ),
+        help_text="Shown to the customer on their status page and kept in the work log.",
+    )
+
+
 class RepairStatusForm(forms.Form):
     """Advance a repair job through its allowed progress transitions (FR8).
 
@@ -1367,6 +1335,7 @@ class RepairStatusForm(forms.Form):
         choices=[],
         widget=forms.Select(attrs={"class": "form-control"}),
     )
+    note = _note_field(required=False)
 
     def __init__(self, *args, repair: Repair, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1375,6 +1344,18 @@ class RepairStatusForm(forms.Form):
         self.fields["status"].choices = [(s, s) for s in allowed]
         if not allowed:
             self.fields["status"].widget.attrs["disabled"] = True
+
+
+class RepairNoteForm(forms.Form):
+    """Add a work note to a job without changing its status."""
+
+    note = _note_field(required=True)
+
+    def clean_note(self) -> str:
+        value = (self.cleaned_data.get("note") or "").strip()
+        if not value:
+            raise forms.ValidationError("Write a note before saving it.")
+        return value
 
 
 class InspectionForm(forms.Form):

@@ -54,8 +54,8 @@
 
     <div class="form-grid">
       {% include "core/_field.html" with field=form.description wide=True %}
-      {# Slots already full are hidden by the form, so a fourth upload cannot
-         even be offered - the three-image limit is visible, not just enforced. #}
+      {% comment %} Slots already full are hidden by the form, so a fourth upload cannot
+         even be offered - the three-image limit is visible, not just enforced. {% endcomment %}
       {% if form.free_slots > 0 %}{% include "core/_field.html" with field=form.image_1 %}{% endif %}
       {% if form.free_slots > 1 %}{% include "core/_field.html" with field=form.image_2 %}{% endif %}
       {% if form.free_slots > 2 %}{% include "core/_field.html" with field=form.image_3 %}{% endif %}

@@ -24,9 +24,13 @@
         <button class="btn btn--primary" type="submit">Accept request</button>
       </form>
     {% endif %}
+    {% if can_check_in %}
+      {# Confirmed with no vehicle yet: check the car in and link it in one step. #}
+      <a class="btn btn--primary" href="{% url 'core:appointment_check_in' appointment.pk %}">Check in vehicle</a>
+    {% endif %}
     {% if can_create_repair %}
-      {# Timebox 3: the vehicle has arrived, so a repair job can now be raised.
-         Only offered to an administrator, and only when it would succeed. #}
+      {% comment %} Timebox 3: the vehicle has arrived, so a repair job can now be raised.
+         Only offered to an administrator, and only when it would succeed. {% endcomment %}
       <a class="btn btn--primary" href="{% url 'core:repair_create' %}?appointment={{ appointment.pk }}">Create repair job</a>
     {% endif %}
     {% if appointment.Status not in terminal_statuses %}
@@ -94,6 +98,10 @@
       <dd class="dl-grid__strong">{{ appointment.slot }}</dd>
     </div>
     <div class="dl-grid__row">
+      <dt>Car model (booked)</dt>
+      <dd>{{ appointment.CarModel|default:"—" }}</dd>
+    </div>
+    <div class="dl-grid__row">
       <dt>Vehicle</dt>
       <dd>
         {% if appointment.VehicleID %}
@@ -124,9 +132,9 @@
       <dd>{{ appointment.CreatedAt }}</dd>
     </div>
     {% if repair %}
-      {# Timebox 3: the job raised for this appointment. Shown to whoever may
+      {% comment %} Timebox 3: the job raised for this appointment. Shown to whoever may
          open this page, but the link is only useful to roles that may open the
-         repair board - a technician reaches their own job from My repairs. #}
+         repair board - a technician reaches their own job from My repairs. {% endcomment %}
       <div class="dl-grid__row">
         <dt>Repair job</dt>
         <dd>
@@ -181,6 +189,9 @@
 
   {% if can_match %}
     <h3 class="card__subtitle">Match a vehicle</h3>
+    {% if appointment.CarModel %}
+      <p class="note">The customer booked this appointment for a <strong>{{ appointment.CarModel }}</strong>.</p>
+    {% endif %}
     <form class="form form--inline" method="post" action="{% url 'core:appointment_match_vehicle' appointment.pk %}">
       {% csrf_token %}
       <div class="form-grid form-grid--inline">

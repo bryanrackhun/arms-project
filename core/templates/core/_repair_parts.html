@@ -40,8 +40,8 @@
               <td>{{ item.UsedAt }}</td>
               {% if is_admin %}
                 <td class="actions">
-                  {# Offered only while no invoice exists: once the bill is raised,
-                     these lines are what it was calculated from (T4-INV-08). #}
+                  {% comment %} Offered only while no invoice exists: once the bill is raised,
+                     these lines are what it was calculated from (T4-INV-08). {% endcomment %}
                   {% if not invoice %}
                     <form class="inline-form" method="post"
                           action="{% url 'core:repair_parts_remove' repair.pk item.UsageID %}"
@@ -70,8 +70,8 @@
   {% else %}
     <p class="card__text">
       No parts have been drawn against this job yet.
-      {# The reason matters more than the fact: it tells the reader whether this
-         is something they can still do or something already closed. #}
+      {% comment %} The reason matters more than the fact: it tells the reader whether this
+         is something they can still do or something already closed. {% endcomment %}
       {% if invoice %}
         Its invoice has been generated, so the parts list is closed.
       {% elif repair.Status == 'Not Started' %}

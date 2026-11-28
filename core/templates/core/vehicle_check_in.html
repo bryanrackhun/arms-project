@@ -7,7 +7,12 @@
     <nav class="crumbs" aria-label="Breadcrumb">
       <ol class="crumbs__list">
         <li><a class="crumbs__link" href="{% url 'core:dashboard' %}">Home</a></li>
-        <li><a class="crumbs__link" href="{% url 'core:vehicle_list' %}">Vehicles</a></li>
+        {% if booked_appointment %}
+          <li><a class="crumbs__link" href="{% url 'core:appointment_list' %}">Appointments</a></li>
+          <li><a class="crumbs__link" href="{% url 'core:appointment_detail' booked_appointment.pk %}">#{{ booked_appointment.pk }}</a></li>
+        {% else %}
+          <li><a class="crumbs__link" href="{% url 'core:vehicle_list' %}">Vehicles</a></li>
+        {% endif %}
         <li><span class="crumbs__current" aria-current="page">Check-in</span></li>
       </ol>
     </nav>
@@ -15,7 +20,11 @@
     <p class="page-head__sub">Record the vehicle as it arrives — a matching record is reused, never duplicated</p>
   </div>
   <div class="page-head__actions">
-    <a class="btn btn--ghost" href="{% url 'core:vehicle_list' %}">Back to list</a>
+    {% if booked_appointment %}
+      <a class="btn btn--ghost" href="{% url 'core:appointment_detail' booked_appointment.pk %}">Back to appointment</a>
+    {% else %}
+      <a class="btn btn--ghost" href="{% url 'core:vehicle_list' %}">Back to list</a>
+    {% endif %}
   </div>
 </div>
 
@@ -24,6 +33,14 @@
     <h2 class="card__title">Vehicle details</h2>
     <span class="card__hint">Fields marked <span class="field__req" aria-hidden="true">*</span> are required</span>
   </header>
+
+  {% if booked_appointment %}
+    <p class="note">
+      Checking in for appointment #{{ booked_appointment.pk }} ({{ booked_appointment.customer_name }}),
+      booked for a <strong>{{ booked_appointment.CarModel|default:"car model not given" }}</strong>.
+      The vehicle is linked to this appointment as soon as it is checked in.
+    </p>
+  {% endif %}
 
   <form class="form" method="post" enctype="multipart/form-data" novalidate>
     {% csrf_token %}
@@ -49,7 +66,11 @@
 
     <div class="form-actions">
       <button class="btn btn--primary" type="submit">Check in vehicle</button>
-      <a class="btn btn--ghost" href="{% url 'core:vehicle_list' %}">Cancel</a>
+      {% if booked_appointment %}
+        <a class="btn btn--ghost" href="{% url 'core:appointment_detail' booked_appointment.pk %}">Cancel</a>
+      {% else %}
+        <a class="btn btn--ghost" href="{% url 'core:vehicle_list' %}">Cancel</a>
+      {% endif %}
     </div>
   </form>
 </section>
@@ -59,7 +80,8 @@
        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><path d="M12 8h.01"/>
   </svg>
-  At least a VIN or a registration number is required. After check-in, link the
-  vehicle to the customer's appointment from the appointment page.
+  At least a VIN or a registration number is required.
+  {% if not booked_appointment %}After check-in, link the
+  vehicle to the customer's appointment from the appointment page.{% endif %}
 </p>
 {% endblock %}

@@ -64,6 +64,7 @@
                 {% else %}
                   <span class="badge badge--muted">Not linked</span>
                 {% endif %}
+                {% if appointment.CarModel %}<br><span class="cell-unit">Booked as {{ appointment.CarModel }}</span>{% endif %}
               </td>
               <td class="actions">
                 <form class="inline-form" method="post"
@@ -148,6 +149,7 @@
               {% else %}
                 <span class="badge badge--muted">Not linked</span>
               {% endif %}
+              {% if appointment.CarModel %}<br><span class="cell-unit">Booked as {{ appointment.CarModel }}</span>{% endif %}
             </td>
             <td><span class="badge badge--role">{{ appointment.get_Status_display }}</span></td>
             <td class="actions">

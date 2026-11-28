@@ -75,6 +75,7 @@ from .models import (
     Parts,
     PartsUsage,
     Repair,
+    RepairNote,
     Role,
     Service,
     ServiceBay,
@@ -926,43 +927,19 @@ def _require_active_service(service: Service) -> None:
         )
 
 
-def _validate_booking_vehicle(car_model: str, license_plate: str) -> tuple[str, str]:
-    """Booking-time vehicle details: both the model and the plate are required.
+def _validate_car_model(car_model: str) -> str:
+    """Booking-time car model: required, plain text, 40 characters at most.
 
-    The public form now asks for them, so a booking can create or reuse a real
-    :class:`Vehicle` row rather than leaving ``VehicleID`` empty for reception to
-    fill in later. The plate is pattern-checked first and then normalised, so
-    ``ab12 cde`` and ``AB12-CDE`` both resolve to the same stored vehicle.
+    It is stored on the appointment as a hint for the desk and is *not* used to
+    find or create a :class:`Vehicle` - the vehicle is recorded at check-in and
+    linked to the appointment then, so ``VehicleID`` stays empty until it is.
     """
     car_model = (car_model or "").strip()
-    license_plate = (license_plate or "").strip().upper()
     if not car_model:
         raise ValidationError("The car model is required.")
     if len(car_model) > 40:
         raise ValidationError("The car model must be 40 characters or fewer.")
-    if not license_plate:
-        raise ValidationError("The registration number is required.")
-    if not LICENSE_PLATE_PATTERN.match(license_plate):
-        raise ValidationError(
-            "Enter a valid registration number (2-15 letters, digits, spaces "
-            "or hyphens)."
-        )
-    return car_model, normalise_license_plate(license_plate)
-
-
-def _booking_vehicle(car_model: str, license_plate: str) -> Vehicle:
-    """Find the vehicle with this plate, or create it with the details given.
-
-    A returning customer's existing record is *reused exactly as it is*: its
-    make, year, colour and photo were captured at a previous check-in and a
-    booking typed on a phone must not overwrite them with blanks. Only a plate
-    that resolves to nothing gets a new row, and that row carries just the plate
-    and the model - the two facts the booking actually collected.
-    """
-    existing = Vehicle.objects.filter(LicensePlate=license_plate).first()
-    if existing is not None:
-        return existing
-    return Vehicle.objects.create(LicensePlate=license_plate, Model=car_model)
+    return car_model
 
 
 def book_appointment(
@@ -975,24 +952,15 @@ def book_appointment(
     email: str = "",
     notes: str = "",
     car_model: str = "",
-    license_plate: str = "",
 ) -> Appointment:
-    """Create a booking request, linked to the customer's vehicle.
+    """Create a booking request; the vehicle is linked later, at check-in.
 
     The booking records who the customer is, which service they want, when they
-    would like to come in, and - now that the public form asks for them - the
-    car's model and registration number. The vehicle row is found or created in
-    the same transaction as the appointment, and ``VehicleID`` is set to it, so
-    a booking can no longer exist without a car attached.
-
-    Reuse rules for the vehicle:
-
-    * the plate is normalised first, so ``ab12 cde`` matches a stored
-      ``AB12CDE`` instead of creating a second record;
-    * an existing vehicle is returned untouched - booking never overwrites the
-      fuller details recorded at check-in;
-    * otherwise a new row is created holding only ``LicensePlate`` and
-      ``Model``, because those are the only two facts this entry point has.
+    would like to come in, and the car model they say they will bring. The car
+    model is stored as plain text in ``CarModel`` - a hint for the desk - and
+    booking never creates or links a :class:`Vehicle`: ``VehicleID`` is left
+    NULL until the car arrives and is checked in (``check_in_vehicle``) and
+    matched to the appointment (``match_vehicle_to_appointment``).
 
     The same entry point serves both routes into the diary: a customer booking
     online and a receptionist taking the request over the counter. Either way
@@ -1012,17 +980,11 @@ def book_appointment(
     appointment_date, appointment_time = _validate_slot(
         appointment_date, appointment_time
     )
-    car_model, license_plate = _validate_booking_vehicle(car_model, license_plate)
+    car_model = _validate_car_model(car_model)
     notes = (notes or "").strip()
 
     try:
         with transaction.atomic():
-            # The vehicle is resolved first and inside the same transaction as
-            # the appointment it belongs to. Creating a vehicle and then failing
-            # to insert the appointment would otherwise leave a car on file that
-            # nobody ever booked, so both writes commit together or not at all.
-            vehicle = _booking_vehicle(car_model, license_plate)
-
             for _attempt in range(REFERENCE_CODE_MAX_ATTEMPTS):
                 reference_code = generate_reference_code()
                 try:
@@ -1036,7 +998,9 @@ def book_appointment(
                             CustomerLastName=last_name,
                             CustomerPhone=phone,
                             CustomerEmail=email,
-                            VehicleID=vehicle,  # found or created above
+                            CarModel=car_model,
+                            # Linked at check-in, never at booking.
+                            VehicleID=None,
                             ServiceCode=service,
                             AppointmentDate=appointment_date,
                             AppointmentTime=appointment_time,
@@ -1050,6 +1014,18 @@ def book_appointment(
                     # is re-raised for the handler below.
                     if Appointment.objects.filter(ReferenceCode=reference_code).exists():
                         continue
+                    # Another booking took the same slot between the check in
+                    # _validate_slot and this insert (uq_appointments_active_slot):
+                    # report it exactly as the normal slot-taken check does.
+                    if Appointment.objects.filter(
+                        AppointmentDate=appointment_date,
+                        AppointmentTime=appointment_time,
+                        Status__in=ACTIVE_APPOINTMENT_STATUSES,
+                    ).exists():
+                        raise ValidationError(
+                            "That date and time is already booked. Please choose "
+                            "another slot."
+                        )
                     raise
 
             logger.error(
@@ -1153,7 +1129,6 @@ def update_appointment(
     email: str | None = None,
     notes: str | None = None,
     car_model: str | None = None,
-    license_plate: str | None = None,
 ) -> Appointment:
     """Update an appointment's booking details ( 'update an appointment').
 
@@ -1162,10 +1137,9 @@ def update_appointment(
     and may not be edited, and any slot change is re-validated so the booking
     cannot be moved into the past or onto an already-taken slot.
 
-    When the car model or plate is edited, the same find-or-create rule the
-    original booking used is applied again: the plate is normalised, a matching
-    vehicle is reused untouched, and anything new is created - then the
-    appointment is re-pointed at it.
+    Editing the car model only changes the ``CarModel`` text on the
+    appointment; it never creates, changes or unlinks a vehicle. ``VehicleID``
+    is set only through check-in and ``match_vehicle_to_appointment``.
     """
     appointment = get_appointment(appointment_id)
     if appointment.Status in TERMINAL_APPOINTMENT_STATUSES:
@@ -1207,17 +1181,8 @@ def update_appointment(
     if notes is not None:
         appointment.Notes = notes.strip()
 
-    if car_model is not None or license_plate is not None:
-        # Fall back to the linked vehicle's own values for whichever half of the
-        # pair the caller left out, so editing only the plate keeps the model.
-        linked = appointment.VehicleID
-        car_model, license_plate = _validate_booking_vehicle(
-            car_model if car_model is not None
-            else (linked.Model if linked else ""),
-            license_plate if license_plate is not None
-            else (linked.LicensePlate if linked else ""),
-        )
-        appointment.VehicleID = _booking_vehicle(car_model, license_plate)
+    if car_model is not None:
+        appointment.CarModel = _validate_car_model(car_model)
 
     try:
         with transaction.atomic():
@@ -1672,6 +1637,66 @@ def match_vehicle_to_appointment(
             vehicle_id,
         )
         raise ServiceError("Something went wrong, please try again.")
+
+
+def can_check_in_for_appointment(appointment: Appointment) -> bool:
+    """True when the appointment page may offer its one-step "Check in vehicle".
+
+    Only a Confirmed appointment with no vehicle linked yet qualifies: a pending
+    request has not been accepted, a finished one cannot take a car, and one
+    that already has a vehicle would need a deliberate re-match instead.
+    """
+    return (
+        appointment.Status == APPOINTMENT_CONFIRMED
+        and appointment.VehicleID_id is None
+    )
+
+
+def check_in_vehicle_for_appointment(
+    appointment_id: int,
+    make: str,
+    model: str,
+    vin: str = "",
+    license_plate: str = "",
+    year=None,
+    colour: str = "",
+    image=None,
+) -> tuple[Appointment, Vehicle, bool]:
+    """Check a vehicle in and link it to ``appointment_id`` in one step (FR5).
+
+    This is exactly :func:`check_in_vehicle` followed by
+    :func:`match_vehicle_to_appointment`, run in a single transaction: if the
+    match is refused, a vehicle the check-in had just created is rolled back
+    too, so no unlinked car is left on file. Returns
+    ``(appointment, vehicle, created)``, where ``created`` is False when an
+    existing record was reused.
+
+    The appointment must pass :func:`can_check_in_for_appointment`; a second
+    submission after the link is made is therefore refused, not re-applied.
+    """
+    appointment = get_appointment(appointment_id)
+    if not can_check_in_for_appointment(appointment):
+        if appointment.VehicleID_id is not None:
+            raise ValidationError(
+                "This appointment already has a vehicle linked."
+            )
+        raise ValidationError(
+            f"A vehicle can only be checked in for a confirmed appointment; "
+            f"appointment {appointment.pk} is {appointment.Status.lower()}."
+        )
+
+    with transaction.atomic():
+        vehicle, created = check_in_vehicle(
+            make=make,
+            model=model,
+            vin=vin,
+            license_plate=license_plate,
+            year=year,
+            colour=colour,
+            image=image,
+        )
+        appointment = match_vehicle_to_appointment(appointment.pk, vehicle.VehicleID)
+    return appointment, vehicle, created
 
 
 def list_appointments_for_vehicle(vehicle_id: int) -> list[Appointment]:
@@ -2304,6 +2329,63 @@ def set_repair_status(repair_id: int, new_status: str) -> Repair:
             new_status,
         )
         raise ServiceError("Something went wrong, please try again.")
+
+
+#: The longest work note a technician may write in one entry.
+MAX_REPAIR_NOTE_LENGTH = 1000
+
+#: Added to the work log automatically when a job reaches Completed, so the
+#: customer's current update tells them what to do next.
+COMPLETED_REPAIR_NOTE = (
+    "The job is completed, check the invoice and pay at the workshop. "
+    "(If the invoice does not appear yet, don't worry, it is being prepared "
+    "and will be ready for you shortly.)"
+)
+
+
+def add_repair_note(repair_id: int, note: str, staff: Staff) -> RepairNote:
+    """Append a technician's note to a job's work log.
+
+    Independent of the status: a note may be added while the job stays where it
+    is, so the customer can see what is happening between status steps. The
+    newest note is the one the customer sees as the current update, and every
+    note stays in the log as the record of work done.
+
+    Authorisation is enforced by the view through :func:`can_manage_repair`. A
+    cancelled job takes no further notes, since no more work will be done on it.
+    """
+    repair = get_repair(repair_id)
+    text = (note or "").strip()
+    if not text:
+        raise ValidationError("Write a note before saving it.")
+    if len(text) > MAX_REPAIR_NOTE_LENGTH:
+        raise ValidationError(
+            f"The note must be {MAX_REPAIR_NOTE_LENGTH} characters or fewer."
+        )
+    if repair.is_cancelled:
+        raise ValidationError(
+            f"Repair job #{repair.pk} is cancelled, so no more notes can be added."
+        )
+
+    try:
+        with transaction.atomic():
+            entry = RepairNote.objects.create(
+                RepairID=repair,
+                StaffID=staff,
+                StaffName=staff.full_name if staff else "System",
+                StatusAtTime=repair.Status,
+                Note=text,
+            )
+    except Exception:
+        logger.exception("Repair note could not be saved (RepairID=%s).", repair_id)
+        raise ServiceError("Something went wrong, please try again.")
+
+    return entry
+
+
+def list_repair_notes(repair_id: int) -> list[RepairNote]:
+    """A job's work log, newest first."""
+    return list(RepairNote.objects.filter(RepairID_id=repair_id))
 
 
 def cancel_repair(repair_id: int, reason: str, staff: Staff) -> Repair:
@@ -3950,6 +4032,17 @@ def _derive_customer_stages(appointment: Appointment, repair: Repair | None) -> 
     return stages
 
 
+def _customer_note(entry: RepairNote | None) -> dict | None:
+    """The parts of a work note a customer may see: no staff name."""
+    if entry is None:
+        return None
+    return {
+        "note": entry.Note,
+        "created_at": entry.CreatedAt,
+        "status": entry.StatusAtTime,
+    }
+
+
 def get_customer_repair_status(reference_code: str) -> dict:
     """Derive the customer-facing status for a booking reference (FR14).
 
@@ -3965,7 +4058,8 @@ def get_customer_repair_status(reference_code: str) -> dict:
 
     The same error is returned for an empty and for an unknown reference, so the
     page cannot be used to probe which codes exist. Nothing in the result exposes
-    staff names, internal notes or itemised costs: the invoice is reported as the
+    staff names, internal notes or itemised costs (the technician's work notes
+    are included, since they are written for the customer): the invoice is reported as the
     fact that it exists plus whether it is settled (T4-STS-08), which is what a
     customer needs in order to know whether to bring their card.
     """
@@ -4050,6 +4144,23 @@ def get_customer_repair_status(reference_code: str) -> dict:
             appointment.VehicleID.LicensePlate
             if repair is not None and appointment.VehicleID_id is not None
             else ""
+        ),
+        # The headline update. A completed job always leads with the completion
+        # message, even if a note was added after it, so the customer is told to
+        # check the invoice and pay.
+        "current_note": (
+            {"note": COMPLETED_REPAIR_NOTE, "created_at": repair.CompletedAt}
+            if repair is not None and repair.is_completed
+            else _customer_note(repair.notes.first())
+            if repair is not None
+            else None
+        ),
+        # The technician's notes, newest first. Only the text, the time and the
+        # status it was written at are passed: no staff names reach this page.
+        "work_notes": (
+            [_customer_note(entry) for entry in repair.notes.all()]
+            if repair is not None
+            else []
         ),
     }
 

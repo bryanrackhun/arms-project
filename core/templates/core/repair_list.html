@@ -19,8 +19,8 @@
   <div class="page-head__actions">
     {% if is_admin %}
       <a class="btn btn--ghost" href="{% url 'core:bay_list' %}">Service bays</a>
-      {# Only a checked-in appointment can start a job, so the title explains a
-         button that has nothing to offer yet rather than leading to an empty form. #}
+      {% comment %} Only a checked-in appointment can start a job, so the title explains a
+         button that has nothing to offer yet rather than leading to an empty form. {% endcomment %}
       <a class="btn btn--primary" href="{% url 'core:repair_create' %}"
          {% if not eligible_count %}title="No checked-in appointment is waiting for a repair job"{% endif %}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"

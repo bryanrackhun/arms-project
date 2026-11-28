@@ -47,5 +47,11 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-#stop tracking core/tests
-core/tests/
+# Report material (kept on my PC, not part of the program)
+report_evidence*/
+report_screenshots/
+report_test_results.md
+tools/
+*.bak
+db.sqlite3.*
+.claude/

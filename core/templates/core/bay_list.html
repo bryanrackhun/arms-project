@@ -52,8 +52,8 @@
               {% endif %}
             </td>
             <td>
-              {# bay.active_repair is attached in the view from one query, so
-                 this row costs no extra lookup. #}
+              {% comment %} bay.active_repair is attached in the view from one query, so
+                 this row costs no extra lookup. {% endcomment %}
               {% if bay.active_repair %}
                 <a href="{% url 'core:repair_detail' bay.active_repair.RepairID %}">
                   Job #{{ bay.active_repair.RepairID }} — {{ bay.active_repair.customer_name }}

@@ -132,9 +132,9 @@
     </div>
   {% endif %}
 
-  {# The three steps rendered as a track, so where a job stands is obvious
+  {% comment %} The three steps rendered as a track, so where a job stands is obvious
      without reading the status badge. Marked up as a list for screen readers,
-     using the same stat tiles the dashboard uses for its counters. #}
+     using the same stat tiles the dashboard uses for its counters. {% endcomment %}
   <div class="stats">
     {% for step in progress_steps %}
       <article class="stat{% if step.state == 'current' %} stat--brand{% endif %}">
@@ -161,6 +161,7 @@
         {% csrf_token %}
         <div class="form-grid form-grid--inline">
           {% include "core/_field.html" with field=status_form.status %}
+          {% include "core/_field.html" with field=status_form.note wide=True %}
         </div>
         <div class="form-actions">
           <button class="btn btn--primary" type="submit">Update status</button>
@@ -186,6 +187,54 @@
       changed from here.
     </p>
   {% endif %}
+</section>
+
+{# The work log: the technician's notes, newest first. The newest one is what #}
+{# the customer sees as the current update on their status page. A note can #}
+{# be added whether or not the status moves. #}
+<section class="card">
+  <header class="card__head">
+    <h2 class="card__title">Work log</h2>
+    <span class="card__hint">The latest note is shown to the customer</span>
+  </header>
+
+  {% if can_add_note %}
+    <form class="form" method="post" action="{% url 'core:repair_note' repair.pk %}">
+      {% csrf_token %}
+      <div class="form-grid">
+        {% include "core/_field.html" with field=note_form.note wide=True %}
+      </div>
+      <div class="form-actions">
+        <button class="btn btn--primary" type="submit">Add note</button>
+      </div>
+    </form>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table class="data">
+      <caption class="sr-only">Work notes for repair job #{{ repair.pk }}, newest first</caption>
+      <thead>
+        <tr>
+          <th scope="col">When</th>
+          <th scope="col">Technician</th>
+          <th scope="col">Status</th>
+          <th scope="col">Note</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in work_notes %}
+          <tr>
+            <td class="mono">{{ entry.CreatedAt|date:"d M Y H:i" }}</td>
+            <td class="cell-strong">{{ entry.StaffName }}</td>
+            <td><span class="badge badge--muted">{{ entry.StatusAtTime }}</span></td>
+            <td>{{ entry.Note|linebreaksbr }}{% if forloop.first %} <span class="badge badge--pending">Latest</span>{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4">{% include "core/_empty.html" with title="No notes yet" hint="Notes the technician adds appear here and on the customer's status page." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 {% if is_admin %}

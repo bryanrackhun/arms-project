@@ -483,7 +483,16 @@ class Appointment(models.Model):
         blank=True,
         help_text="At least one of phone or email is required when booking.",
     )
-    # Nullable on purpose: a booking may be taken before the vehicle is known.
+    # What the customer said they will bring in, kept as plain text. It is only
+    # a hint for the desk: booking never creates or links a Vehicle row, so the
+    # real record is found or created at check-in and matched to ``VehicleID``.
+    CarModel = models.CharField(
+        max_length=40,
+        db_column="CarModel",
+        help_text="Car model given at booking; a hint for check-in, not a link.",
+    )
+    # Nullable on purpose: a booking is taken before the vehicle is known, and
+    # the link is made only once the vehicle is checked in and matched.
     VehicleID = models.ForeignKey(
         Vehicle,
         on_delete=models.SET_NULL,
@@ -962,6 +971,83 @@ class Repair(models.Model):
         database enforces that with ``uq_invoices_repair_not_void``.
         """
         return self.invoices.exclude(PaymentStatus=PAYMENT_VOID).first()
+
+    @property
+    def latest_note(self):
+        """The technician's most recent work note, or ``None``."""
+        return self.notes.first()
+
+
+class RepairNoteQuerySet(models.QuerySet):
+    """Refuse bulk edits, for the same reason as ``AuditLogQuerySet``."""
+
+    def update(self, **kwargs):
+        raise ValueError("Work log entries are read-only and cannot be changed.")
+
+    def delete(self):
+        raise ValueError("Work log entries are read-only and cannot be deleted.")
+
+
+class RepairNote(models.Model):
+    """One entry in a repair job's work log: a note from the technician.
+
+    The technician may add a note at any time, whether or not the status moves,
+    so the customer can follow what is being done between the coarse status
+    steps. Entries are only ever added: the newest is the job's current note and
+    the older ones remain as the record of work done. ``StatusAtTime`` and
+    ``StaffName`` are copied when the note is written, so the history still reads
+    correctly after the job moves on or the account is renamed.
+    """
+
+    NoteID = models.AutoField(primary_key=True, db_column="NoteID")
+    RepairID = models.ForeignKey(
+        Repair,
+        on_delete=models.CASCADE,
+        db_column="RepairID",
+        related_name="notes",
+    )
+    StaffID = models.ForeignKey(
+        Staff,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column="StaffID",
+        related_name="repair_notes",
+        help_text="Kept as null if the account is ever removed.",
+    )
+    StaffName = models.CharField(
+        max_length=101,
+        db_column="StaffName",
+        help_text="Copied at the time the note was written.",
+    )
+    StatusAtTime = models.CharField(
+        max_length=20,
+        db_column="StatusAtTime",
+        choices=REPAIR_STATUSES,
+        help_text="The job's status when the note was written.",
+    )
+    Note = models.TextField(db_column="Note")
+    CreatedAt = models.DateTimeField(auto_now_add=True, db_column="CreatedAt")
+
+    objects = RepairNoteQuerySet.as_manager()
+
+    class Meta:
+        db_table = "Repair_notes"
+        verbose_name = "Work log entry"
+        verbose_name_plural = "Work log"
+        # Newest first, so ``repair.notes.first()`` is the current note.
+        ordering = ["-CreatedAt", "-NoteID"]
+
+    def __str__(self) -> str:
+        return f"Job #{self.RepairID_id} {self.CreatedAt:%Y-%m-%d %H:%M}: {self.Note[:40]}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Work log entries are read-only and cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Work log entries are read-only and cannot be deleted.")
 
 
 # ---------------------------------------------------------------------------

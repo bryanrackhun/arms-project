@@ -176,6 +176,11 @@ urlpatterns = [
         views.appointment_match_vehicle_view,
         name="appointment_match_vehicle",
     ),
+    path(
+        "appointments/<int:appointment_id>/check-in/",
+        views.appointment_check_in_view,
+        name="appointment_check_in",
+    ),
 
     # vehicles (Receptionist, Administrator; detail also open to Technicians)
     path("vehicles/", views.vehicle_list_view, name="vehicle_list"),
@@ -213,6 +218,11 @@ urlpatterns = [
         "repairs/<int:repair_id>/status/",
         views.repair_status_view,
         name="repair_status",
+    ),
+    path(
+        "repairs/<int:repair_id>/note/",
+        views.repair_note_view,
+        name="repair_note",
     ),
     path(
         "repairs/<int:repair_id>/assign/",

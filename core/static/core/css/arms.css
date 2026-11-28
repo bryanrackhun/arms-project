@@ -1316,9 +1316,7 @@ select.form-control,select.control{
 .filter-bar__actions{display:flex;align-items:center;gap:var(--space-2)}
 
 
-/* =====================================================================
-   Login screen (no topbar: identity is not yet available)
-   ===================================================================== */
+/* Login screen */
 .page-login .page{
   display:flex;
   align-items:center;
@@ -1386,13 +1384,7 @@ select.form-control,select.control{
 .login__alt{margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--line-soft)}
 .login__alt .btn{font-size:13px;min-height:38px}
 
-/* =====================================================================
-   Public landing page (home)
-   The page follows the system theme like every other screen: it consumes the
-   shared tokens from :root rather than re-pointing them, so the pieces it
-   reuses (cards, forms, alerts, badges, the status lookup) look identical to
-   their counterparts behind the login.
-   ===================================================================== */
+/*Public landing page (home)*/
 body.page-home{
   background:var(--bg);
   scroll-behavior:smooth;
@@ -1401,9 +1393,7 @@ body.page-home{
 .page-home .messages{max-width:1180px;margin:var(--space-4) auto 0;padding:0 var(--space-4)}
 .page-home a:not(.btn){color:var(--ink)}
 .page-home a:not(.btn):hover{color:var(--brand)}
-/* The nav CTA keeps the system's brand-blue primary button; the hero's second
-   action is a hollow button so the pair reads as primary + secondary rather
-   than two competing fills. */
+
 .page-home .btn--ghost{--btn-bg:transparent;--btn-ink:var(--ink);--btn-line:var(--line)}
 
 .btn--lg{min-height:44px;padding:11px 22px;font-size:15px}
@@ -1493,10 +1483,6 @@ body.page-home{
 .hero-points li{display:flex;align-items:center;gap:6px;color:var(--ink-soft);font-size:14px;font-weight:600}
 .hero-points .pub-icon{width:18px;height:18px;color:var(--ok)}
 
-/* Hero photograph: the workshop shot supplied for the landing page. The frame
-   carries the same border, radius and shadow as a system card so the photo sits
-   in the layout rather than floating on top of it. object-fit keeps the image
-   filling the frame without distortion at any column width. */
 .home-hero__art{
   display:block;
   margin:0;
@@ -1537,9 +1523,7 @@ body.page-home{
 .home-section__empty{text-align:center;color:var(--muted)}
 .home-section__cta{display:flex;justify-content:center;margin-top:40px}
 
-/* popular services: image-box tiles. The box where a service photo would go is
-   kept, but filled with a brand-tinted icon tile instead of grey art, so the row
-   belongs to the same palette as the rest of the system. */
+
 .svc-grid{
   display:grid;
   grid-template-columns:repeat(4,minmax(0,1fr));
@@ -1560,9 +1544,7 @@ body.page-home{
   box-shadow:var(--shadow-md);
   transform:translateY(-2px);
 }
-/* The framed box standing in for the service photo. Brand-tinted rather than
-   grey, and the icon inherits the brand ink so the tile reads as part of the
-   design language instead of a missing image. */
+
 .svc-card__art{
   display:grid;
   place-items:center;

@@ -7,6 +7,7 @@ from .models import (
     AuditLog,
     Inspection,
     Repair,
+    RepairNote,
     Role,
     Service,
     ServiceBay,
@@ -147,6 +148,24 @@ class AuditLogAdmin(admin.ModelAdmin):
     list_display = ("CreatedAt", "StaffName", "Action", "RecordType", "RecordID")
     list_filter = ("RecordType", "Action")
     search_fields = ("StaffName", "Description")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RepairNote)
+class RepairNoteAdmin(admin.ModelAdmin):
+    """Browse-only, like the audit log: the work log is append-only."""
+
+    list_display = ("CreatedAt", "RepairID", "StaffName", "StatusAtTime", "Note")
+    list_filter = ("StatusAtTime",)
+    search_fields = ("StaffName", "Note")
 
     def has_add_permission(self, request):
         return False

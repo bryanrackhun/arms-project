@@ -63,6 +63,7 @@ from .forms import (
     RepairAssignmentForm,
     RepairFilterForm,
     RepairForm,
+    RepairNoteForm,
     RepairStatusForm,
     RepairStatusLookupForm,
     ReasonForm,
@@ -1047,8 +1048,9 @@ def booking_view(request):
     """Book a repair appointment online: captures the service request only.
 
     Deliberately public - a customer must not need an account to book. The form
-    never collects vehicle data; the vehicle is recorded and linked at check-in
-    once the customer actually arrives with it.
+    asks only for the car model, stored as plain text on the appointment; no
+    registration number is collected and no vehicle is linked. The vehicle is
+    recorded and linked at check-in once the customer arrives with it.
     """
     if request.session.get(services.SESSION_KEY_STAFF_ID):
         # Staff who are logged in manage bookings through the reception screen.
@@ -1081,7 +1083,6 @@ def booking_view(request):
                     email=form.cleaned_data.get("email", ""),
                     notes=form.cleaned_data.get("notes", ""),
                     car_model=form.cleaned_data["car_model"],
-                    license_plate=form.cleaned_data["license_plate"],
                 )
             except ServiceError as error:
                 # Business rules are re-checked here, so a race for the last
@@ -1175,7 +1176,6 @@ def appointment_create_view(request):
                     email=form.cleaned_data.get("email", ""),
                     notes=form.cleaned_data.get("notes", ""),
                     car_model=form.cleaned_data["car_model"],
-                    license_plate=form.cleaned_data["license_plate"],
                 )
                 # A vehicle may be linked straight away when it is known.
                 vehicle = form.cleaned_data.get("vehicle")
@@ -1267,6 +1267,8 @@ def appointment_detail_view(request, appointment_id: int):
             "terminal_statuses": services.TERMINAL_APPOINTMENT_STATUSES,
             "repair": repair,
             "can_create_repair": can_create_repair,
+            # One-step check-in and link: Confirmed, and no vehicle yet.
+            "can_check_in": services.can_check_in_for_appointment(appointment),
         },
     )
 
@@ -1295,12 +1297,9 @@ def appointment_edit_view(request, appointment_id: int):
         "email": appointment.CustomerEmail,
         "service": appointment.ServiceCode,
         "vehicle": appointment.VehicleID,
-        # Prefill the vehicle details from whatever is currently linked, so a
-        # correction starts from the stored values rather than a blank field.
-        "car_model": appointment.VehicleID.Model if appointment.VehicleID else "",
-        "license_plate": (
-            appointment.VehicleID.LicensePlate if appointment.VehicleID else ""
-        ),
+        # The car model the booking recorded, so a correction starts from the
+        # stored text rather than a blank field.
+        "car_model": appointment.CarModel,
         "notes": appointment.Notes,
         "appointment_date": appointment.AppointmentDate,
         "appointment_time": appointment.AppointmentTime.strftime("%H:%M"),
@@ -1321,7 +1320,6 @@ def appointment_edit_view(request, appointment_id: int):
                     email=form.cleaned_data.get("email", ""),
                     notes=form.cleaned_data.get("notes", ""),
                     car_model=form.cleaned_data["car_model"],
-                    license_plate=form.cleaned_data["license_plate"],
                 )
                 vehicle = form.cleaned_data.get("vehicle")
                 if vehicle is not None and appointment.VehicleID_id != vehicle.VehicleID:
@@ -1607,6 +1605,97 @@ def vehicle_check_in_view(request):
         request,
         "core/vehicle_check_in.html",
         {"identity": _identity(request), "form": form},
+    )
+
+
+@require_auth
+@booking_staff
+def appointment_check_in_view(request, appointment_id: int):
+    """Check the vehicle in for one appointment and link it, in one step.
+
+    Opened from the "Check in vehicle" button on a Confirmed appointment that
+    has no vehicle yet. The form is the ordinary check-in form with Model
+    prefilled from the car model given at booking. On submit the vehicle is
+    found or created and matched to this appointment in a single transaction
+    (``check_in_vehicle_for_appointment``), and the receptionist is returned to
+    the appointment page. The standalone Vehicles -> Check-in page is separate
+    and does not link anything.
+    """
+    try:
+        appointment = services.get_appointment(appointment_id)
+    except NotFoundError as error:
+        messages.error(request, str(error))
+        return redirect("core:appointment_list")
+
+    if not services.can_check_in_for_appointment(appointment):
+        messages.warning(
+            request,
+            (
+                "This appointment already has a vehicle linked."
+                if appointment.VehicleID_id is not None
+                else "A vehicle can only be checked in here for a confirmed "
+                "appointment."
+            ),
+        )
+        return redirect("core:appointment_detail", appointment_id=appointment_id)
+
+    form = VehicleCheckInForm(initial={"model": appointment.CarModel})
+    if request.method == "POST":
+        form = VehicleCheckInForm(request.POST, request.FILES)
+        if form.is_valid():
+            try:
+                appointment, vehicle, created = (
+                    services.check_in_vehicle_for_appointment(
+                        appointment_id,
+                        make=form.cleaned_data.get("make", ""),
+                        model=form.cleaned_data["model"],
+                        vin=form.cleaned_data.get("vin"),
+                        license_plate=form.cleaned_data.get("license_plate"),
+                        year=form.cleaned_data.get("year"),
+                        colour=form.cleaned_data.get("colour", ""),
+                        image=form.cleaned_data.get("image"),
+                    )
+                )
+            except ServiceError as error:
+                _service_error(request, error)
+            else:
+                staff = _current_staff(request)
+                services.record_audit(
+                    staff, AUDIT_CHECKED_IN, "Vehicle", vehicle.VehicleID,
+                    (
+                        f"New vehicle {vehicle.display_name} recorded and checked in."
+                        if created
+                        else f"Existing vehicle {vehicle.display_name} checked in."
+                    ),
+                )
+                services.record_audit(
+                    staff, AUDIT_UPDATED, "Appointment", appointment.pk,
+                    f"Vehicle {vehicle.display_name} linked.",
+                )
+                messages.success(
+                    request,
+                    (
+                        f"New vehicle {vehicle.display_name} created, checked in "
+                        f"and linked to appointment {appointment.pk}."
+                        if created
+                        else f"Existing vehicle {vehicle.display_name} reused, "
+                        f"checked in and linked to appointment {appointment.pk}."
+                    ),
+                )
+                return redirect(
+                    "core:appointment_detail", appointment_id=appointment.pk
+                )
+        else:
+            messages.error(request, "Please correct the errors below.")
+
+    return render(
+        request,
+        "core/vehicle_check_in.html",
+        {
+            "identity": _identity(request),
+            "form": form,
+            "booked_appointment": appointment,
+        },
     )
 
 
@@ -2038,6 +2127,10 @@ def repair_detail_view(request, repair_id: int):
         )
 
     context["status_form"] = RepairStatusForm(repair=repair)
+    context["work_notes"] = services.list_repair_notes(repair.pk)
+    context["can_add_note"] = context["can_manage"] and not repair.is_cancelled
+    if context["can_add_note"]:
+        context["note_form"] = RepairNoteForm()
     context["inspection"] = repair.InspectionID
     # Timebox 4: the parts panel. Whether stock may be drawn is decided once here
     # and shared by the template and the POST view, so the "record parts" box can
@@ -2123,7 +2216,24 @@ def repair_status_view(request, repair_id: int):
                 f"Status changed from {old_status} to {repair.Status}.",
             )
             message = f"Repair job #{repair.pk} is now {repair.Status.lower()}."
+            # A note sent with the change is logged after it, so the work log
+            # records the status the job has just moved to.
+            note = form.cleaned_data.get("note")
+            if note:
+                try:
+                    services.add_repair_note(repair.pk, note, staff)
+                except ServiceError as error:
+                    _service_error(request, error)
+                else:
+                    message += " Your note was added to the work log."
             if repair.is_completed:
+                # Logged last so it is the customer's current update.
+                try:
+                    services.add_repair_note(
+                        repair.pk, services.COMPLETED_REPAIR_NOTE, staff
+                    )
+                except ServiceError as error:
+                    _service_error(request, error)
                 # Say so explicitly: releasing the bay is the part an
                 # administrator watching the floor needs to know happened.
                 if repair.BayID is not None:
@@ -2133,6 +2243,46 @@ def repair_status_view(request, repair_id: int):
             messages.success(request, message)
     else:
         messages.error(request, "Choose a valid status transition.")
+
+    return _repair_back(request, repair)
+
+
+@require_auth
+@repair_viewer
+@require_POST
+def repair_note_view(request, repair_id: int):
+    """Add a technician's note to a job's work log, without changing its status.
+
+    Ownership is checked the same way as for a status change: only the assigned
+    technician or an Administrator may write to a job's log. The newest note is
+    what the customer sees on their status page.
+    """
+    try:
+        repair = services.get_repair(repair_id)
+    except NotFoundError as error:
+        messages.error(request, str(error))
+        return redirect("core:repair_list")
+
+    staff = _current_staff(request)
+    if not services.can_manage_repair(repair, staff):
+        return _repair_denied(
+            request,
+            "Access denied: you can only add notes to repair jobs assigned to you.",
+        )
+
+    form = RepairNoteForm(request.POST)
+    if form.is_valid():
+        try:
+            services.add_repair_note(repair.pk, form.cleaned_data["note"], staff)
+        except ServiceError as error:
+            _service_error(request, error)
+        else:
+            messages.success(
+                request,
+                f"Note added to repair job #{repair.pk}. The customer can now see it.",
+            )
+    else:
+        messages.error(request, "; ".join(form.errors.get("note", ["Write a note."])))
 
     return _repair_back(request, repair)
 

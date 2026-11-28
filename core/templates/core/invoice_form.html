@@ -154,9 +154,9 @@
       {% endif %}
     </div>
 
-    {# The preview recalculates on every render from the tax rate currently in the
+    {% comment %} The preview recalculates on every render from the tax rate currently in the
        form, so the figures the receptionist confirms are the ones that get stored.
-       They are shown read-only: nothing here is editable except the tax rate. #}
+       They are shown read-only: nothing here is editable except the tax rate. {% endcomment %}
     <div class="table-wrap">
       <table class="data">
         <caption class="sr-only">The amounts this invoice will carry</caption>
